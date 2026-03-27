@@ -1,0 +1,50 @@
+name: Deploy to Rocky Linux
+
+on:
+  push:
+    branches:
+      - main  # 메인 브랜치에 푸시할 때 실행
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v2
+
+    - name: Set up SSH
+      uses: webfactory/ssh-agent@v0.5.3
+      with:
+        ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+    - name: Configure git to use access token
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'cd /root/connn-app && git remote set-url origin https://${{ secrets.ACCESS_USER }}:${{ secrets.ACCESS_TOKEN }}@github.com/jjongmae/connn-app.git'
+
+    - name: Pull latest code on server
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'cd /root/connn-app && git pull'
+
+    - name: Stop PM2 processes
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'pm2 stop all'
+
+    - name: Install server dependencies
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'cd /root/connn-app/backend && npm install'
+
+    - name: Restart PM2
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'pm2 restart all'
+
+    - name: Build frontend
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'cd /root/connn-app/frontend && npm install && npm run build'
+
+    - name: Copy frontend files using cp
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} '\cp -rf /root/connn-app/frontend/build/* /var/www'
+
+    - name: Change file ownership and permissions
+      run: |
+        ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} '
+          sudo chown -R nginx:nginx /var/www
+          sudo chmod -R 755 /var/www
+        '
+
+    - name: Restart Nginx
+      run: ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }} 'sudo systemctl restart nginx'
